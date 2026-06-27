@@ -1,0 +1,23 @@
+[project]
+name = "async-chat"
+version = "0.1.0"
+description = "Chat ao vivo com LLM — projeto de aprendizado de Django async"
+requires-python = ">=3.13"
+dependencies = [
+    "django>=5.2",
+    "psycopg[binary]>=3.2",
+    "uvicorn[standard]>=0.30",
+    "django-environ>=0.11",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-django>=4.8",
+    "pytest-asyncio>=0.24",
+]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings.local"
+pythonpath = ["src"]
+python_files = ["test_*.py", "tests.py"]

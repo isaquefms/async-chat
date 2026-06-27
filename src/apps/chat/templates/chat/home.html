@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Chat — async-chat{% endblock %}
+
+{% block content %}
+  <h1>Chat</h1>
+  <p>Você está autenticado e esta página foi servida por uma <strong>async view</strong>
+     rodando sob ASGI. 🎉</p>
+  <p>Na próxima fase, é aqui que as respostas do LLM vão aparecer token a token,
+     transmitidas via streaming (SSE).</p>
+{% endblock %}

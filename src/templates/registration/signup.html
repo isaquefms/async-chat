@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Criar conta — async-chat{% endblock %}
+
+{% block content %}
+  <h1>Criar conta</h1>
+  <form method="post">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">criar conta</button>
+  </form>
+  <p>Já tem conta? <a href="{% url 'login' %}">entrar</a>.</p>
+{% endblock %}
