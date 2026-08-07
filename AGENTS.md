@@ -32,7 +32,7 @@ Detalhes e justificativas em [docs/memory/](docs/memory/).
 
 ## Stack
 
-- **Django 5.x sob ASGI** (servidor `uvicorn`; `daphne` na fase de Channels)
+- **Django 6.x sob ASGI** (servidor `uvicorn`; `daphne` na fase de Channels)
 - **PostgreSQL** via `psycopg` 3 (async ORM real)
 - **Redis** (channel layer do Channels + cache)
 - **PostgreSQL + Redis via Docker Compose**
@@ -41,16 +41,105 @@ Detalhes e justificativas em [docs/memory/](docs/memory/).
 
 ## Como rodar (dev)
 
-> O código vive em `src/` — rode comandos a partir de `src/` (ou com `src` no `PYTHONPATH`).
+Caminho fácil — um único comando sobe infra, aplica migrações e inicia o servidor ASGI:
+
+```bash
+./run.sh                    # http://127.0.0.1:8000  (Ctrl+C para parar o servidor)
+docker compose down         # derruba a infra (Postgres + Redis) quando terminar
+```
+
+Passo a passo manual (o que o script faz por baixo). O código vive em `src/` — rode a
+partir de `src/` (o Python coloca `src/` no sys.path ao executar `manage.py`):
 
 ```bash
 docker compose up -d                      # sobe postgres + redis
-cd src
-uv run python manage.py migrate
-uv run python manage.py runserver         # ou: uvicorn config.asgi:application --reload
+uv sync                                   # instala/atualiza dependências
+uv run python src/manage.py migrate
+cd src && uv run uvicorn config.asgi:application --reload
 ```
 
-Settings: `DJANGO_SETTINGS_MODULE=config.settings.local` em dev.
+Settings: `DJANGO_SETTINGS_MODULE=config.settings.local` em dev (default do manage.py).
+
+## Histórico de implementação
+
+Registro didático do que cada fase entregou, os arquivos-chave e o conceito async
+exercitado. O checklist de progresso fica em [docs/plano.md](docs/plano.md).
+
+### Fase 0 — Infra, layout escalável e multiusuário ✅
+- **O quê:** projeto Django sob ASGI, layout `src/` + apps namespaced, settings por
+  ambiente, custom user model e autenticação (registro/login/logout).
+- **Arquivos:** `src/config/*` (`asgi.py`, `settings/`, `urls.py`), `src/apps/accounts/*`
+  (`models.User`, `forms`, `views.signup`, `urls`, `admin`), `src/apps/chat/views.home`,
+  templates em `src/templates/` + `apps/chat/templates/chat/home.html`.
+- **Conceito async:** WSGI × ASGI e a 1ª `async def` view. **Pegadinha vivida:**
+  `request.user` é *lazy* e, avaliado em contexto async (inclusive no template), dispara
+  ORM síncrono → `SynchronousOnlyOperation`. Correção: `request.user = await request.auser()`
+  (ver [docs/memory/0007](docs/memory/0007-resolver-usuario-async-em-views-async.md)).
+- **Verificação:** `check` + `migrate` ok; registro/login/logout e home protegida (E2E).
+
+### Fase 1 — Streaming do LLM via SSE (mock) ✅
+- **O quê:** provider de LLM mockado atrás de uma interface trocável, transmitindo a
+  resposta token a token via Server-Sent Events.
+- **Arquivos:** `src/apps/llm/base.py` (protocolo `LLMProvider`), `src/apps/llm/mock.py`
+  (`MockLLM` com `asyncio.sleep`), `src/apps/chat/views.py:stream`
+  (`StreamingHttpResponse` + async generator), `home.html` (cliente `EventSource`).
+- **Conceito async:** async generators + `StreamingHttpResponse`; entre tokens o event loop
+  fica livre (`await asyncio.sleep`). **Verificação:** tokens chegando a ~60ms de intervalo.
+
+### Fase 2 — Persistência por usuário com ORM async ✅
+- **O quê:** conversas e mensagens por usuário, persistidas no Postgres; histórico e lista
+  de conversas na home; resposta do assistente gravada ao fim do streaming.
+- **Arquivos:** `src/apps/chat/models.py` (`Conversation`, `Message`),
+  `src/apps/chat/admin.py`, `views.py` (`home` lê histórico; `stream` grava mensagens),
+  `home.html` (sidebar de conversas + histórico).
+- **Conceito async:** ORM assíncrono — `async for` (async comprehension), `afirst`,
+  `acreate` (escrita async real via psycopg 3). Isolamento por dono = `filter(user=user)`.
+- **Verificação E2E:** conversa criada e recarregada do banco; usuário B não vê dados de A.
+
+## Comandos executados (registro didático)
+
+Referência reproduzível de tudo que foi rodado. Comandos de app assumem `uv` no PATH
+(`export PATH="$HOME/.local/bin:$PATH"`), pois o instalador do uv o coloca em `~/.local/bin`.
+
+### Setup do ambiente (uma vez, fora do repo)
+
+```bash
+# uv (gerenciador de pacotes/Python) — instalador oficial, sem sudo
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# Python 3.13 pré-compilado, gerenciado pelo uv
+uv python install 3.13
+
+# Plugin `docker compose` v2 (a máquina não tinha) — binário em ~/.docker/cli-plugins, sem sudo
+mkdir -p ~/.docker/cli-plugins
+curl -sSL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-$(uname -m)" \
+  -o ~/.docker/cli-plugins/docker-compose
+chmod +x ~/.docker/cli-plugins/docker-compose
+```
+
+> **Gotcha:** tentamos `pyenv install 3.13.14` primeiro, mas falhou com
+> `no acceptable C compiler found` — a máquina (Void Linux) não tem toolchain C e o pyenv
+> compila do zero. O `uv python install` baixa um CPython pré-compilado e contorna isso
+> sem `sudo` nem compilador.
+
+### Ciclo de desenvolvimento
+
+```bash
+uv sync                                            # cria .venv e instala deps do pyproject
+docker compose up -d                               # sobe Postgres + Redis
+uv run python src/manage.py makemigrations         # gera migrações a partir dos models
+uv run python src/manage.py migrate                # aplica no Postgres
+uv run python src/manage.py check                  # checagem estática do projeto
+uv run python src/manage.py shell -c "<código>"    # inspeção pontual (ex.: contagens)
+cd src && uv run uvicorn config.asgi:application --reload   # servidor ASGI (ou ./run.sh)
+```
+
+### Git
+
+```bash
+git add -A
+git commit -m "<mensagem>"      # convenção do repo: 'feat: etapa N' / 'feat: fases X-Y ...'
+```
 
 ## Convenções
 

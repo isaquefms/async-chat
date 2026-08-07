@@ -163,8 +163,12 @@ documentadas aqui e na memória para continuarmos uma a uma.
 
 - [x] Fase 0 — Infra, layout escalável e multiusuário ✅ (Postgres+Redis em Docker, uv+Python 3.13,
       src layout, apps namespaced, custom user, auth, home async verificada E2E)
-- [ ] Fase 1 — Streaming do LLM via SSE (mock)
-- [ ] Fase 2 — Persistência por usuário com ORM async
+- [x] Fase 1 — Streaming do LLM via SSE (mock) ✅ (provider mock atrás de protocolo,
+      StreamingHttpResponse + async generator, SSE consumido por EventSource; tokens
+      verificados chegando a ~60ms de intervalo)
+- [x] Fase 2 — Persistência por usuário com ORM async ✅ (models Conversation/Message,
+      ORM async `acreate`/`afirst`/`async for`, histórico e lista de conversas, persistência
+      da resposta ao fim do streaming; persistência e isolamento por usuário verificados E2E)
 - [ ] Fase 3 — WebSockets multiusuário com Channels + Redis
 - [ ] Fase 4 — Concorrência e trabalho em background
 - [ ] Fase 5 — Testes async e LLM real

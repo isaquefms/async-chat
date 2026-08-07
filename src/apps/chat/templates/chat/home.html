@@ -2,9 +2,116 @@
 {% block title %}Chat — async-chat{% endblock %}
 
 {% block content %}
-  <h1>Chat</h1>
-  <p>Você está autenticado e esta página foi servida por uma <strong>async view</strong>
-     rodando sob ASGI. 🎉</p>
-  <p>Na próxima fase, é aqui que as respostas do LLM vão aparecer token a token,
-     transmitidas via streaming (SSE).</p>
+  <style>
+    .chat-wrap { display:flex; gap:1rem; align-items:flex-start; }
+    .sidebar { width:34%; border:1px solid #ddd; border-radius:8px; padding:.75rem; }
+    .sidebar h2 { font-size:.9rem; margin:.2rem 0 .6rem; text-transform:uppercase; color:#666; }
+    .sidebar ul { list-style:none; padding:0; margin:0; }
+    .sidebar li { margin:.2rem 0; }
+    .sidebar a.current { font-weight:700; }
+    .panel { flex:1; }
+    #log { border:1px solid #ddd; border-radius:8px; padding:1rem; min-height:10rem; margin-bottom:1rem; }
+    .msg { margin:.4rem 0; }
+    .msg .who { font-weight:600; margin-right:.4rem; }
+    .msg.user .who { color:#2a5; }
+    .msg.assistant .who { color:#36c; }
+    .cursor::after { content:"▋"; animation: blink 1s steps(1) infinite; }
+    @keyframes blink { 50% { opacity:0; } }
+  </style>
+
+  <div class="chat-wrap">
+    <aside class="sidebar">
+      <h2>Conversas</h2>
+      <p><a href="{% url 'chat:home' %}">+ nova conversa</a></p>
+      <ul>
+        {% for c in conversations %}
+          <li>
+            <a href="?c={{ c.pk }}" class="{% if current and c.pk == current.pk %}current{% endif %}">
+              {{ c }}
+            </a>
+          </li>
+        {% empty %}
+          <li><em>nenhuma ainda</em></li>
+        {% endfor %}
+      </ul>
+    </aside>
+
+    <section class="panel">
+      <h1>Chat</h1>
+
+      <div id="log">
+        {% for m in history %}
+          <div class="msg {{ m.role }}">
+            <span class="who">{% if m.role == 'user' %}você:{% else %}bot:{% endif %}</span><span class="text">{{ m.content }}</span>
+          </div>
+        {% endfor %}
+      </div>
+
+      <form id="chat-form" autocomplete="off" data-conversation="{% if current %}{{ current.pk }}{% endif %}">
+        <input id="prompt" name="prompt" type="text" placeholder="Escreva uma mensagem…"
+               style="width:75%; padding:.5rem;" required>
+        <button type="submit">enviar</button>
+      </form>
+    </section>
+  </div>
+
+  <script>
+    const form = document.getElementById("chat-form");
+    const input = document.getElementById("prompt");
+    const log = document.getElementById("log");
+    // Conversa atual (vazio = ainda não existe; será criada na 1ª mensagem).
+    let currentId = form.dataset.conversation || null;
+
+    function addMessage(cls, who) {
+      const div = document.createElement("div");
+      div.className = "msg " + cls;
+      div.innerHTML = `<span class="who">${who}</span><span class="text"></span>`;
+      log.appendChild(div);
+      log.scrollTop = log.scrollHeight;
+      return div.querySelector(".text");
+    }
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const prompt = input.value.trim();
+      if (!prompt) return;
+
+      addMessage("user", "você:").textContent = prompt;
+      const botText = addMessage("assistant", "bot:");
+      botText.classList.add("cursor");
+      input.value = "";
+      input.disabled = true;
+
+      let url = "{% url 'chat:stream' %}?prompt=" + encodeURIComponent(prompt);
+      if (currentId) url += "&c=" + currentId;
+      const es = new EventSource(url);
+      let newId = null;
+
+      // Evento "meta": id da conversa (importante quando ela acabou de ser criada).
+      es.addEventListener("meta", (ev) => { newId = JSON.parse(ev.data).conversation_id; });
+
+      es.onmessage = (ev) => {
+        botText.textContent += JSON.parse(ev.data).token;
+        log.scrollTop = log.scrollHeight;
+      };
+
+      es.addEventListener("done", () => {
+        es.close();
+        botText.classList.remove("cursor");
+        // Conversa nova: recarrega em ?c=<id> para aparecer na sidebar e virar a atual.
+        if (!currentId && newId) {
+          window.location = "?c=" + newId;
+          return;
+        }
+        input.disabled = false;
+        input.focus();
+      });
+
+      es.onerror = () => {
+        es.close();
+        botText.classList.remove("cursor");
+        input.disabled = false;
+      };
+    });
+  </script>
 {% endblock %}

@@ -1,24 +1,98 @@
+import json
+
 from django.contrib.auth.decorators import login_required
+from django.http import StreamingHttpResponse
 from django.shortcuts import render
+
+from apps.llm.mock import MockLLM
+
+from .models import Conversation, Message
 
 
 @login_required
 async def home(request):
-    """Home do chat — a primeira *async view* do projeto.
+    """Home do chat — lista as conversas do usuário e o histórico da conversa atual.
 
-    Conceito em jogo: ao declarar `async def`, o Django executa esta view dentro do event
-    loop (sob ASGI), em vez de numa thread síncrona. Aqui ainda não fazemos I/O async de
-    verdade — `render` é rápido e síncrono — mas já estamos no "mundo async": é esta a base
-    sobre a qual, na Fase 1, vamos transmitir tokens do LLM via StreamingHttpResponse.
+    Aqui o ORM async aparece na leitura. Note os dois padrões:
 
-    `@login_required` funciona com views async; usuários não autenticados vão para LOGIN_URL.
+    - `[c async for c in qs]` — *async comprehension*. `async for` itera um queryset de
+      forma assíncrona: cada lote de linhas é buscado no banco sem bloquear o event loop.
+      (Um `list(qs)` ou `for x in qs` síncrono levantaria SynchronousOnlyOperation.)
+    - `await qs.afirst()` — versão async de `.first()`. O ORM oferece um par `a*` para os
+      métodos que tocam o banco: `aget`, `acreate`, `afirst`, `aget_or_create`, `acount`...
 
-    Pegadinha #1 do async (e lição desta fase): `request.user` é um objeto *lazy*. Avaliá-lo
-    — inclusive dentro do template, via context processor de auth — dispara uma query no ORM.
-    O ORM síncrono NÃO pode rodar dentro do event loop, então isso levantaria
-    `SynchronousOnlyOperation`. A solução idiomática é resolver o usuário de forma assíncrona
-    com `await request.auser()` antes de renderizar; ao reatribuir a `request.user`, o objeto
-    deixa de ser lazy e o template não toca mais o banco.
+    O isolamento por usuário é só um `filter(user=user)`: cada um enxerga apenas o que é seu.
     """
-    request.user = await request.auser()
-    return render(request, "chat/home.html")
+    user = await request.auser()
+    request.user = user
+
+    conversations = [c async for c in Conversation.objects.filter(user=user)]
+
+    current = None
+    c_id = request.GET.get("c")
+    if c_id and c_id.isdigit():
+        current = await Conversation.objects.filter(user=user, pk=c_id).afirst()
+
+    history = []
+    if current is not None:
+        history = [m async for m in current.messages.all()]
+
+    return render(
+        request,
+        "chat/home.html",
+        {"conversations": conversations, "current": current, "history": history},
+    )
+
+
+@login_required
+async def stream(request):
+    """Transmite a resposta do LLM (SSE) e persiste a conversa com o ORM async.
+
+    Novidade da Fase 2: agora escrevemos no banco de dentro de um contexto async, com
+    `await Model.objects.acreate(...)`. Como usamos psycopg 3 async, essa escrita é I/O
+    assíncrono de verdade — não bloqueia o event loop. Repare que persistimos a resposta
+    do assistente *ao final* do streaming: acumulamos os tokens e gravamos o texto completo.
+    """
+    user = await request.auser()
+    request.user = user
+
+    prompt = request.GET.get("prompt", "").strip()
+    c_id = request.GET.get("c")
+
+    # Recupera a conversa (se for do usuário) ou cria uma nova na primeira mensagem.
+    conversation = None
+    if c_id and c_id.isdigit():
+        conversation = await Conversation.objects.filter(user=user, pk=c_id).afirst()
+    if conversation is None:
+        conversation = await Conversation.objects.acreate(
+            user=user, title=prompt[:120] or "Nova conversa"
+        )
+
+    # Persiste a mensagem do usuário (escrita async no banco).
+    await Message.objects.acreate(
+        conversation=conversation, role=Message.Role.USER, content=prompt
+    )
+
+    provider = MockLLM()
+
+    async def event_stream():
+        # Primeiro, informa ao cliente o id da conversa (útil quando ela acabou de nascer).
+        yield f"event: meta\ndata: {json.dumps({'conversation_id': conversation.pk})}\n\n"
+
+        chunks: list[str] = []
+        async for token in provider.stream(prompt):
+            chunks.append(token)
+            yield f"data: {json.dumps({'token': token})}\n\n"
+
+        # Ao terminar o streaming, grava a resposta completa do assistente.
+        await Message.objects.acreate(
+            conversation=conversation,
+            role=Message.Role.ASSISTANT,
+            content="".join(chunks),
+        )
+        yield "event: done\ndata: {}\n\n"
+
+    response = StreamingHttpResponse(event_stream(), content_type="text/event-stream")
+    response["Cache-Control"] = "no-cache"
+    response["X-Accel-Buffering"] = "no"
+    return response
