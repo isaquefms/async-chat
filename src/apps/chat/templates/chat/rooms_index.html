@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Salas — async-chat{% endblock %}
+
+{% block content %}
+  <h1>Salas (tempo real via WebSocket)</h1>
+  <p>Salas são <strong>compartilhadas</strong>: abra a mesma sala em duas janelas (ou com
+     dois usuários) e veja as mensagens chegarem em tempo real.</p>
+
+  <form method="post" style="margin:1rem 0;">
+    {% csrf_token %}
+    <input name="name" type="text" placeholder="Nome da sala…" style="padding:.5rem;" required>
+    <button type="submit">criar / entrar</button>
+  </form>
+
+  <h2>Salas existentes</h2>
+  <ul>
+    {% for room in rooms %}
+      <li><a href="{% url 'chat:room' slug=room.slug %}">{{ room.name }}</a></li>
+    {% empty %}
+      <li><em>nenhuma sala ainda</em></li>
+    {% endfor %}
+  </ul>
+{% endblock %}

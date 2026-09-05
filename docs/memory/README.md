@@ -25,3 +25,4 @@ direcionou as escolhas até aqui, sem precisar reconstruir o raciocínio.
 - [0005 — LLM mockado atrás de uma interface trocável](0005-llm-mockado-interface-trocavel.md)
 - [0006 — Infra: PostgreSQL + Redis em Docker, com pasta docker/](0006-infra-postgres-redis-docker.md)
 - [0007 — Resolver o usuário com `await request.auser()` em views async](0007-resolver-usuario-async-em-views-async.md)
+- [0008 — Salas WebSocket (Channels) separadas do chat SSE privado](0008-salas-websocket-separadas-do-chat-sse.md)

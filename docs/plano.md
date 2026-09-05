@@ -169,6 +169,10 @@ documentadas aqui e na memória para continuarmos uma a uma.
 - [x] Fase 2 — Persistência por usuário com ORM async ✅ (models Conversation/Message,
       ORM async `acreate`/`afirst`/`async for`, histórico e lista de conversas, persistência
       da resposta ao fim do streaming; persistência e isolamento por usuário verificados E2E)
-- [ ] Fase 3 — WebSockets multiusuário com Channels + Redis
+- [x] Fase 3 — WebSockets multiusuário com Channels + Redis ✅ (Channels + channel layer
+      Redis, asgi ProtocolTypeRouter + AuthMiddlewareStack, ChatRoomConsumer com grupos,
+      salas compartilhadas Room/RoomMessage; broadcast em tempo real verificado E2E com 2
+      usuários. Limitação conhecida: `_bot_reply` inline bloqueia o consumer do remetente →
+      Fase 4)
 - [ ] Fase 4 — Concorrência e trabalho em background
 - [ ] Fase 5 — Testes async e LLM real

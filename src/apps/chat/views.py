@@ -1,12 +1,13 @@
 import json
 
 from django.contrib.auth.decorators import login_required
-from django.http import StreamingHttpResponse
-from django.shortcuts import render
+from django.http import Http404, StreamingHttpResponse
+from django.shortcuts import redirect, render
+from django.utils.text import slugify
 
 from apps.llm.mock import MockLLM
 
-from .models import Conversation, Message
+from .models import Conversation, Message, Room, RoomMessage
 
 
 @login_required
@@ -96,3 +97,40 @@ async def stream(request):
     response["Cache-Control"] = "no-cache"
     response["X-Accel-Buffering"] = "no"
     return response
+
+
+# --- Fase 3: salas WebSocket ---------------------------------------------------------
+# Estas views só servem o HTML e o histórico; a troca de mensagens em tempo real acontece
+# no WebSocket (consumers.py). São async só para exercitar o ORM async (afirst, async for).
+
+
+@login_required
+async def rooms_index(request):
+    """Lista salas e permite criar/entrar em uma (compartilhadas entre todos os usuários)."""
+    user = await request.auser()
+    request.user = user
+
+    if request.method == "POST":
+        name = (request.POST.get("name") or "").strip()
+        if name:
+            slug = slugify(name)[:60] or "sala"
+            room, _ = await Room.objects.aget_or_create(slug=slug, defaults={"name": name})
+            return redirect("chat:room", slug=room.slug)
+
+    rooms = [r async for r in Room.objects.all()]
+    return render(request, "chat/rooms_index.html", {"rooms": rooms})
+
+
+@login_required
+async def room_detail(request, slug):
+    """Página de uma sala: histórico + cliente WebSocket (ver template)."""
+    user = await request.auser()
+    request.user = user
+
+    room = await Room.objects.filter(slug=slug).afirst()
+    if room is None:
+        raise Http404("Sala não encontrada.")
+
+    # select_related("sender") evita query lazy por mensagem ao montar o histórico.
+    history = [m async for m in room.messages.select_related("sender").all()]
+    return render(request, "chat/room.html", {"room": room, "history": history})

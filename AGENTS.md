@@ -96,6 +96,20 @@ exercitado. O checklist de progresso fica em [docs/plano.md](docs/plano.md).
   `acreate` (escrita async real via psycopg 3). Isolamento por dono = `filter(user=user)`.
 - **Verificação E2E:** conversa criada e recarregada do banco; usuário B não vê dados de A.
 
+### Fase 3 — WebSockets multiusuário com Channels + Redis ✅
+- **O quê:** área de **Salas** (`/rooms/`) com chat compartilhado em tempo real via
+  WebSocket, ao lado do chat SSE privado (que segue intacto). Ver
+  [docs/memory/0008](docs/memory/0008-salas-websocket-separadas-do-chat-sse.md).
+- **Arquivos:** `config/asgi.py` (ProtocolTypeRouter + AuthMiddlewareStack + URLRouter),
+  `apps/chat/consumers.py` (`ChatRoomConsumer`), `apps/chat/routing.py`,
+  `apps/chat/models.py` (`Room`, `RoomMessage`), views `rooms_index`/`room_detail`,
+  templates `rooms_index.html` + `room.html` (cliente WebSocket), `CHANNEL_LAYERS` no settings.
+- **Conceito async:** consumers async (connect/receive/disconnect), **grupos** no channel
+  layer (Redis) e `group_send` para broadcast; `scope["user"]` via AuthMiddlewareStack.
+- **Verificação E2E:** 2 usuários na mesma sala; o observador recebe os tokens do bot ao
+  vivo (~2,4s de span). **Limitação:** o `_bot_reply` inline bloqueia o consumer do
+  remetente, que recebe tudo em *burst* no fim — motivação direta da Fase 4.
+
 ## Comandos executados (registro didático)
 
 Referência reproduzível de tudo que foi rodado. Comandos de app assumem `uv` no PATH

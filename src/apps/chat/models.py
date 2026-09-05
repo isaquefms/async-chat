@@ -46,3 +46,46 @@ class Message(models.Model):
 
     def __str__(self) -> str:
         return f"[{self.role}] {self.content[:40]}"
+
+
+# --- Fase 3: salas compartilhadas (WebSocket/Channels) -------------------------------
+# Diferente de Conversation (privada, 1 usuário): uma Room é compartilhada — vários
+# usuários entram e se veem em tempo real. As mensagens guardam quem enviou.
+
+
+class Room(models.Model):
+    slug = models.SlugField(max_length=60, unique=True)
+    name = models.CharField(max_length=120)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name"]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class RoomMessage(models.Model):
+    room = models.ForeignKey(Room, on_delete=models.CASCADE, related_name="messages")
+    # sender nulo = mensagem do assistente (bot).
+    sender = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="room_messages",
+    )
+    is_bot = models.BooleanField(default=False)
+    content = models.TextField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def display_name(self) -> str:
+        if self.is_bot:
+            return "bot"
+        return self.sender.get_username() if self.sender_id else "?"
+
+    def __str__(self) -> str:
+        return f"[{self.display_name()}] {self.content[:40]}"

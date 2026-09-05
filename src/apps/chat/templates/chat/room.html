@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}{{ room.name }} — async-chat{% endblock %}
+
+{% block content %}
+  <p><a href="{% url 'chat:rooms' %}">← salas</a></p>
+  <h1>{{ room.name }}</h1>
+  <p>Sala em tempo real (WebSocket). <span id="status">conectando…</span></p>
+
+  <style>
+    #log { border:1px solid #ddd; border-radius:8px; padding:1rem; min-height:12rem; margin-bottom:1rem; }
+    .msg { margin:.4rem 0; }
+    .msg .who { font-weight:600; margin-right:.4rem; }
+    .msg.bot .who { color:#36c; }
+    .msg.me .who { color:#2a5; }
+    .sys { color:#999; font-style:italic; margin:.3rem 0; }
+    .cursor::after { content:"▋"; animation: blink 1s steps(1) infinite; }
+    @keyframes blink { 50% { opacity:0; } }
+  </style>
+
+  <div id="log">
+    {% for m in history %}
+      <div class="msg {% if m.is_bot %}bot{% endif %}">
+        <span class="who">{{ m.display_name }}:</span><span class="text">{{ m.content }}</span>
+      </div>
+    {% endfor %}
+  </div>
+
+  <form id="chat-form" autocomplete="off">
+    <input id="prompt" type="text" placeholder="Mensagem para a sala…" style="width:75%; padding:.5rem;" required>
+    <button type="submit" id="send" disabled>enviar</button>
+  </form>
+
+  <script>
+    const me = "{{ user.get_username }}";
+    const log = document.getElementById("log");
+    const statusEl = document.getElementById("status");
+    const form = document.getElementById("chat-form");
+    const input = document.getElementById("prompt");
+    const sendBtn = document.getElementById("send");
+    const bots = {};  // message_id -> elemento .text (bolha do bot em streaming)
+
+    function scroll() { log.scrollTop = log.scrollHeight; }
+    function addMsg(cls, who) {
+      const div = document.createElement("div");
+      div.className = "msg " + cls;
+      div.innerHTML = `<span class="who">${who}:</span><span class="text"></span>`;
+      log.appendChild(div); scroll();
+      return div.querySelector(".text");
+    }
+    function addSys(text) {
+      const div = document.createElement("div");
+      div.className = "sys"; div.textContent = text;
+      log.appendChild(div); scroll();
+    }
+
+    // Monta a URL do WebSocket a partir do protocolo/host atuais.
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    const ws = new WebSocket(`${proto}://${location.host}/ws/room/{{ room.slug }}/`);
+
+    ws.onopen = () => { statusEl.textContent = "conectado ✓"; sendBtn.disabled = false; };
+    ws.onclose = () => { statusEl.textContent = "desconectado ✕"; sendBtn.disabled = true; };
+
+    ws.onmessage = (ev) => {
+      const data = JSON.parse(ev.data);
+      if (data.kind === "message") {
+        // mensagem de um usuário (inclui a nossa, vinda de volta pelo grupo)
+        const cls = (!data.is_bot && data.sender === me) ? "me" : "";
+        addMsg(cls, data.sender).textContent = data.content;
+      } else if (data.kind === "start") {
+        const el = addMsg("bot", "bot");
+        el.classList.add("cursor");
+        bots[data.message_id] = el;
+      } else if (data.kind === "token") {
+        const el = bots[data.message_id];
+        if (el) { el.textContent += data.token; scroll(); }
+      } else if (data.kind === "end") {
+        const el = bots[data.message_id];
+        if (el) el.classList.remove("cursor");
+        delete bots[data.message_id];
+      } else if (data.kind === "presence") {
+        addSys(`${data.user} ${data.event === "join" ? "entrou" : "saiu"} da sala`);
+      }
+    };
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = input.value.trim();
+      if (!text || ws.readyState !== WebSocket.OPEN) return;
+      // Não anexamos localmente: enviamos e deixamos a mensagem voltar pelo grupo,
+      // igual para todos os participantes.
+      ws.send(JSON.stringify({ message: text }));
+      input.value = "";
+    });
+  </script>
+{% endblock %}

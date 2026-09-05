@@ -20,6 +20,8 @@
     <strong><a href="{% url 'chat:home' %}">async-chat</a></strong>
     <nav>
       {% if user.is_authenticated %}
+        <a href="{% url 'chat:home' %}">chat</a>
+        <a href="{% url 'chat:rooms' %}">salas</a>
         <span>olá, {{ user.get_username }}</span>
         <form action="{% url 'logout' %}" method="post" style="display:inline">
           {% csrf_token %}

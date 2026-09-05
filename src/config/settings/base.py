@@ -34,6 +34,10 @@ DJANGO_APPS = [
     "django.contrib.staticfiles",
 ]
 
+THIRD_PARTY_APPS = [
+    "channels",  # camada ASGI p/ WebSockets (Fase 3)
+]
+
 # Apps de domínio vivem sob o pacote `apps/` (nomes namespaced).
 LOCAL_APPS = [
     "apps.accounts",
@@ -41,7 +45,7 @@ LOCAL_APPS = [
     "apps.llm",
 ]
 
-INSTALLED_APPS = DJANGO_APPS + LOCAL_APPS
+INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
 
 # Usuário customizado desde a 1ª migração (ver docs/memory/0003).
 AUTH_USER_MODEL = "accounts.User"
@@ -79,6 +83,16 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 # Banco — PostgreSQL via DATABASE_URL (psycopg 3).
 DATABASES = {"default": env.db("DATABASE_URL")}
+
+# Channel layer — o "backbone" que o Channels usa para levar mensagens entre consumers
+# (e entre processos). Usamos Redis: grupos (salas) e broadcast passam por ele.
+REDIS_URL = env("REDIS_URL", default="redis://localhost:6379/0")
+CHANNEL_LAYERS = {
+    "default": {
+        "BACKEND": "channels_redis.core.RedisChannelLayer",
+        "CONFIG": {"hosts": [REDIS_URL]},
+    }
+}
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
